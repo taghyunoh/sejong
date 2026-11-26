@@ -366,18 +366,25 @@ public class BloodController {
             System.out.println("Response Code: " + responseCode);
 
             
-            // [2026-07-11] 서버측 자동 갱신: access token 만료(401/403)면 refresh_token 으로 재발급 후 1회 재시도
-            //   (sejong-web 방식 이식 — 클라이언트 refresh 루프/재로그인 없이 투명하게 갱신)
+            // [2026-07-11] 서버측 자동 갱신: access token 만료(401/403)면 refresh_token 으로 재발급 후 재시도
+            // ★[2026-11-26] 갱신은 사용자마다 한 번에 하나만(freshToken) — 홈 화면과 혈당 화면이 동시에 갱신하면
+            //   한쪽이 이미 쓰인 refresh_token 으로 거절당해 「재연동 필요」로 잘못 판정됐다(i-SENS 오류 화면으로 이동).
+            //   · 다른 요청이 방금 갱신했으면 DB 의 새 토큰을 그대로 쓴다(다시 갱신하지 않는다)
+            //   · REAUTH 는 i-SENS 가 토큰 무효라고 답했을 때만. 통신 실패·일시 오류는 RETRY(화면은 그대로 둔다)
             if (responseCode == 401 || responseCode == 403) {
-                String refTok = bloodService.refreshToken(user.getUserUuid());
-                String newAcc = (refTok != null && !refTok.isEmpty()) ? refreshAndSaveToken(user.getUserUuid(), refTok) : null;
-                if (newAcc == null) { json.IsSucceed = false; json.Data = "REAUTH"; return json; }  // refresh 토큰도 만료 → 재연동 필요
-                connection = (HttpURLConnection) new URL(tokenUrl + "?" + query).openConnection();
-                connection.setConnectTimeout(5000); connection.setReadTimeout(8000);
-                connection.setRequestMethod("GET");
-                connection.setRequestProperty("Authorization", "Bearer " + newAcc);
-                responseCode = connection.getResponseCode();
-                System.out.println("Response Code(refresh): " + responseCode);
+                String tryAcc = accessToken;
+                for (int round = 0; round < 2 && (responseCode == 401 || responseCode == 403); round++) {
+                    TokenResult tr = freshToken(user.getUserUuid(), tryAcc);
+                    if (tr.token == null) { json.IsSucceed = false; json.Data = tr.invalid ? "REAUTH" : "RETRY"; return json; }
+                    if (tr.token.equals(tryAcc)) break;   // 방금 갱신한 그 토큰인데도 거절 — 더 돌지 않는다(아래에서 실패 처리)
+                    tryAcc = tr.token;
+                    connection = (HttpURLConnection) new URL(tokenUrl + "?" + query).openConnection();
+                    connection.setConnectTimeout(5000); connection.setReadTimeout(8000);
+                    connection.setRequestMethod("GET");
+                    connection.setRequestProperty("Authorization", "Bearer " + tryAcc);
+                    responseCode = connection.getResponseCode();
+                    System.out.println("Response Code(refresh " + (round + 1) + "): " + responseCode);
+                }
             }
             InputStream cgmIn = (responseCode >= 200 && responseCode < 300) ? connection.getInputStream() : connection.getErrorStream();
             BufferedReader in = new BufferedReader(new InputStreamReader(cgmIn));
@@ -418,9 +425,56 @@ public class BloodController {
         } 
         
 	}	
+	/* ===== [2026-11-26] 토큰 갱신 직렬화 =====
+	 *  i-SENS refresh_token 은 한 번 쓰면 새것으로 바뀐다. 같은 사용자의 갱신이 겹치면(홈 화면 + 혈당 화면,
+	 *  서버 자동 갱신 + 화면의 refreshToken.do) 늦은 쪽이 옛 토큰으로 거절당한다 → 사용자마다 한 번에 하나만.
+	 *  이 앱은 톰캣 한 대라 JVM 잠금으로 충분하다(여러 대가 되면 DB 잠금으로 바꿀 것). */
+	private static final java.util.concurrent.ConcurrentHashMap<String, Object> TOKEN_LOCKS = new java.util.concurrent.ConcurrentHashMap<String, Object>();
+	private static final java.util.concurrent.ConcurrentHashMap<String, Long> TOKEN_REFRESHED_AT = new java.util.concurrent.ConcurrentHashMap<String, Long>();
+	private static final long TOKEN_REUSE_MS = 30000L;   // 방금(30초 안) 갱신한 토큰은 다시 갱신하지 않고 그대로 쓴다
+
+	/** token != null = 쓸 토큰 / invalid = i-SENS 가 무효라고 답함(재연동 필요) / 둘 다 아니면 일시 실패 */
+	static final class TokenResult { String token; boolean invalid; }
+
+	private String currentAccToken(String userUuid) {
+		try {
+			List<Map<String, Object>> list = bloodService.getBloodUserData(userUuid);
+			if (list == null || list.isEmpty() || list.get(0).get("ACC_TOKEN") == null) return null;
+			String v = String.valueOf(list.get(0).get("ACC_TOKEN"));
+			return v.isEmpty() ? null : v;
+		} catch (Exception e) { return null; }
+	}
+
+	/** staleAcc(방금 거절당한 토큰)를 대신할 토큰을 준다. 다른 요청이 이미 갱신했으면 그 토큰, 아니면 여기서 갱신. */
+	TokenResult freshToken(String userUuid, String staleAcc) {
+		TokenResult r = new TokenResult();
+		if (userUuid == null) return r;
+		Object lock = TOKEN_LOCKS.get(userUuid);
+		if (lock == null) { Object n = new Object(); lock = TOKEN_LOCKS.putIfAbsent(userUuid, n); if (lock == null) lock = n; }
+		synchronized (lock) {
+			String dbAcc = currentAccToken(userUuid);
+			// ① 기다리는 사이 다른 요청이 갱신했다 → 그 토큰을 쓴다
+			if (dbAcc != null && !dbAcc.equals(staleAcc)) { r.token = dbAcc; return r; }
+			// ② 같은 토큰인데 방금 갱신한 것이다 → 또 갱신하지 않는다(화면의 연속 호출이 토큰을 계속 갈아 치우지 않게)
+			Long at = TOKEN_REFRESHED_AT.get(userUuid);
+			if (dbAcc != null && at != null && System.currentTimeMillis() - at.longValue() < TOKEN_REUSE_MS) { r.token = dbAcc; return r; }
+			String ref = bloodService.refreshToken(userUuid);
+			if (ref == null || ref.isEmpty()) { r.invalid = true; return r; }   // 연동 자체가 없다
+			int[] status = new int[1];
+			String acc = refreshAndSaveToken(userUuid, ref, status);
+			if (acc != null) { TOKEN_REFRESHED_AT.put(userUuid, Long.valueOf(System.currentTimeMillis())); r.token = acc; return r; }
+			// ③ 실패 — 그 사이 다른 경로가 저장했을 수 있으니 한 번 더 본다
+			String again = currentAccToken(userUuid);
+			if (again != null && !again.equals(dbAcc)) { r.token = again; return r; }
+			r.invalid = (status[0] == 400 || status[0] == 401);   // i-SENS 가 토큰 무효라고 답한 경우만 재연동. 시간 초과·5xx 는 일시 실패
+			log.warn("i-SENS token refresh failed user=" + (userUuid.length() > 8 ? userUuid.substring(0, 8) : userUuid) + " http=" + status[0] + " reauth=" + r.invalid);
+			return r;
+		}
+	}
+
 	/** [2026-07-11] refresh_token 으로 access_token 재발급 + T_BLDCON_MST 저장. 성공 시 새 access_token, 실패 시 null.
 	 *   getBloodData 서버측 자동 갱신에서 사용 (getToken 과 동일하게 Content-Type 지정 — 갱신 실패 원인 방지). */
-	private String refreshAndSaveToken(String userUuid, String refreshTokenStr) {
+	private String refreshAndSaveToken(String userUuid, String refreshTokenStr, int[] statusOut) {
 		try {
 			String requestBody = "grant_type=refresh_token"
 					+ "&client_id=" + CLIENT_ID
@@ -433,6 +487,7 @@ public class BloodController {
 			conn.setDoOutput(true);
 			try (OutputStream os = conn.getOutputStream()) { os.write(requestBody.getBytes("UTF-8")); os.flush(); }
 			int code = conn.getResponseCode();
+			if (statusOut != null && statusOut.length > 0) statusOut[0] = code;   // 2026-11-26 호출부가 「무효(400/401)」와 「일시 실패」를 가른다(예외면 0 그대로)
 			InputStream is = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
 			StringBuilder sb = new StringBuilder();
 			try (BufferedReader in = new BufferedReader(new InputStreamReader(is, "UTF-8"))) {
@@ -459,63 +514,23 @@ public class BloodController {
 
 	@RequestMapping(value = "/refreshToken.do", method = RequestMethod.POST)
 	public @ResponseBody ResponseObject refreshToken(HttpSession session) {
-		
-		UserDTO user = (UserDTO) session.getAttribute("user");
+		// ★[2026-11-26] 서버 자동 갱신(getBloodData)과 같은 잠금·같은 도우미를 쓴다 — 따로 갱신하면 서로의 refresh_token 을 무효로 만든다.
+		//   방금(30초 안) 갱신했으면 다시 갱신하지 않고 성공으로 답한다. 토큰 원문은 화면에 돌려주지 않는다(화면은 IsSucceed 만 본다).
 		ResponseObject json = new ResponseObject();
-		String refreshToken = bloodService.refreshToken(user.getUserUuid());
-		
-		String requestBody = "grant_type=refresh_token" +
-                "&client_id=" + CLIENT_ID +
-                "&client_secret=" + CLIENT_SECRET +
-                "&refresh_token=" + refreshToken;
-	    try {
-	        URL url = new URL(TOKEN_URL);
-	        HttpURLConnection connection = (HttpURLConnection) url.openConnection(); connection.setConnectTimeout(5000); connection.setReadTimeout(8000);
-	        connection.setRequestMethod("POST");
-	        // [2026-07-11] ★토큰 갱신 실패(→재로그인 반복)의 원인: 폼 Content-Type 누락. getToken 과 동일하게 추가.
-	        connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-	        connection.setDoOutput(true);
-	        try (OutputStream os = connection.getOutputStream()) {
-	            os.write(requestBody.getBytes());
-	            os.flush();
-	        }
-	        int responseCode = connection.getResponseCode();
-	        System.out.println("refreshToken Response Code: " + responseCode);
-	        /* [2026-07-11 보안] refresh_token 콘솔출력 제거 */
-	        InputStream inputStream = (responseCode == HttpURLConnection.HTTP_OK) ?
-	            connection.getInputStream() : connection.getErrorStream();
-	        
-	        StringBuilder response = new StringBuilder();
-	        try (BufferedReader in = new BufferedReader(new InputStreamReader(inputStream))) {
-	            String inputLine;
-	            while ((inputLine = in.readLine()) != null) {
-	                response.append(inputLine);
-	            }
-	        }
-
-	        /* [2026-07-11 보안] 토큰 응답 콘솔출력 제거 */
-	        // Gson을 사용하여 응답 파싱
-	        Gson gson = new Gson();
-	        JsonObject jsonResponse = gson.fromJson(response.toString(), JsonObject.class);
-	        //추출
-	        Map<String, Object> map = new HashMap<String, Object>();
-	        map.put("accessToken",jsonResponse.get("access_token").getAsString());
-	        map.put("refresh_token", jsonResponse.get("refresh_token").getAsString());
-	        map.put("token_type", jsonResponse.get("token_type").getAsString());
-	        map.put("expires_in", jsonResponse.get("expires_in").getAsString());
-	        map.put("user_id", jsonResponse.get("user_id").getAsString());
-	        map.put("userUuid", user.getUserUuid());
-	        //uuid 추가
-	        bloodService.insertToken(map);
-	        json.Data = response.toString();
-	        json.IsSucceed = true;
-	        return json;
-
-	    } catch (Exception e) {
-	        e.printStackTrace();
-	        json.IsSucceed = false;
-	        return json;
-	    }
+		try {
+			UserDTO user = (UserDTO) session.getAttribute("user");
+			if (user == null) { json.IsSucceed = false; json.Data = "LOGIN"; return json; }
+			String uuid = user.getUserUuid();
+			TokenResult tr = freshToken(uuid, currentAccToken(uuid));
+			json.IsSucceed = (tr.token != null);
+			json.Data = (tr.token != null) ? "OK" : (tr.invalid ? "REAUTH" : "RETRY");
+			return json;
+		} catch (Exception e) {
+			e.printStackTrace();
+			json.IsSucceed = false;
+			json.Data = "RETRY";
+			return json;
+		}
 	}
 	//findUserToken
 	@RequestMapping(value = "/getBloodUserData.do", method = RequestMethod.POST)	
