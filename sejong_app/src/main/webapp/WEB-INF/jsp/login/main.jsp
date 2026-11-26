@@ -567,7 +567,10 @@ function getBloodData(){
 			success: function(response) { 
 					const result = JSON.parse(response);
 						if(!result.IsSucceed){
-							refreshToken();
+							/* [2026-11-26] 서버(getBloodData)가 토큰 갱신을 스스로 한다. 여기서 실패할 때마다 refreshToken() 을 부르면
+							   갱신이 겹쳐 서로의 refresh_token 을 무효로 만들고(혈당 화면이 i-SENS 재로그인으로 튕김), 수집이 계속 실패하면 끝없이 돈다.
+							   → 화면을 연 뒤 한 번만 다시 시도한다. 재연동 필요(REAUTH)는 홈에서 아무것도 하지 않는다(혈당 화면이 안내). */
+							if (result.Data !== 'REAUTH' && !window.__bldRetryDone) { window.__bldRetryDone = true; refreshToken(); }
 						}else{
 							todayBlod();
 							todayBlodAvg();
