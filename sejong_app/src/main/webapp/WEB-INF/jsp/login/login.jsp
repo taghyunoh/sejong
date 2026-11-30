@@ -606,6 +606,14 @@ function reqAuth(){
 		});
 		return;
 	}
+	if(phone == "5380"){   // [2026-11-30] 01052615380 간편 접속(시연용) — 3399 와 같은 방식
+		CommonUtil.callSyncAjax(CommonUtil.getContextPath() + "/testUser4.do","POST",'',function(response){
+			console.log(response.Data);
+			alert("테스트 유저");
+			location.replace(CommonUtil.getContextPath() + "/mainPage.do");
+		});
+		return;
+	}
 	if(phone.length < 10){
 		alert("휴대폰 번호를 정확히 입력해 주세요.");
 		return;

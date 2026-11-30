@@ -326,6 +326,19 @@ public class LoginController {
 		obj.Data = user;
 		return obj;
 	}
+	// 테스트유저4 — [2026-11-30] 로그인 화면에서 '5380' 입력 시 01052615380 로 비밀번호 없이 접속(시연용)
+	@RequestMapping(value = "/testUser4.do", method = RequestMethod.POST)
+	@ResponseBody
+	public ResponseObject testUser4(HttpSession session, HttpServletRequest request,
+			HttpServletResponse response, Model model) throws Exception {
+		ResponseObject obj = new ResponseObject();
+		UserDTO user = loginService.getUser("01052615380");
+		session.setAttribute("user", user);
+		session.setAttribute("userNm", user.getUserNm());
+		session.setAttribute("userUuid", user.getUserUuid());
+		obj.Data = user;
+		return obj;
+	}
 	// 테스트유저3
 	@RequestMapping(value = "/testUser3.do", method = RequestMethod.POST)
 	@ResponseBody
