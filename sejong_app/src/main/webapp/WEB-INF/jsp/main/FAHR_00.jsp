@@ -281,22 +281,25 @@
   $(document).ready(function() {
 	    // 토큰 정보 
  	    const urlParams = new URLSearchParams(window.location.search);
+		/* ★[2026-11-30] i-SENS 에서 돌아왔으면(주소에 code) 연동 행이 이미 있어도 반드시 토큰으로 바꾼다.
+		   종전에는 「연동 행이 없을 때만」 바꿨다 → 재연동(REAUTH)으로 i-SENS 에 다녀온 사람은 행이 이미 있어 code 가 버려지고,
+		   옛 토큰 그대로 다시 거절 → 또 i-SENS 로 → … 로그인 화면과 앱 사이를 끝없이 돌았다.
+		   code 는 한 번만 쓸 수 있으므로 바꾼 뒤 주소에서 지운다(새로고침 때 다시 보내지 않게). */
+		var _isensCode = urlParams.get('code');
+		if (_isensCode) {
+			getToken();
+			try { history.replaceState(null, '', window.location.pathname); } catch (e) {}
+		}
   		CommonUtil.callSyncAjax(CommonUtil.getContextPath() + "/tokenYn.do","POST",'',function(response){
 			console.log(response.Data);
 			if(!response.IsSucceed){
-				// token 가져오는 로직
-				if(urlParams.get('code') == null){
-					// [2026-07-11] 최초 미연동(토큰 없음) → i-Sens 로그인으로 "자동" 이동(자동 연동).
-					//   재연동(토큰 있으나 만료)은 아래 getBloodData 실패 시 배너+버튼으로 안내.
-					//   ※ 예전의 '홈 튕김'은 commonUtil 의 자동 index.do 이동이 원인이었고 그건 별도 제거됨.
-					getAuth();
-					return;
-				}else{
-		    		getToken();
-		    	}
+				// 연동이 없다 → i-Sens 로그인으로 자동 이동(자동 연동).
+				//   방금 code 를 바꿨는데도 연동이 없으면 교환이 실패한 것 — 또 보내면 되돌이가 되므로 안내만 한다.
+				if (!_isensCode) { getAuth(); }
+				else { alert('i-SENS 연동을 마치지 못했습니다.\n잠시 후 다시 시도해 주세요.'); }
 				return;
 			}
-		});   
+		});
  		
 		// userId : "${sessionScope.userUuid}"
 		

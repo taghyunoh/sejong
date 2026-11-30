@@ -208,6 +208,9 @@ public class BloodController {
 	        //uuid 추가
 	        bloodService.insertToken(map);
 	        markClient(user.getUserUuid(), linkNo);   // [2026-11-30] 이 토큰은 어느 클라이언트 것인지 적는다(갱신 때 그 클라이언트를 쓴다)
+	        // [2026-11-30] 방금 받은 토큰이다 — 30초 안에는 다시 갱신하지 않는다(freshToken ②).
+	        //   연동 직후 혈당 조회가 거절돼도 곧바로 갱신·재연동 판정으로 넘어가 i-SENS 로그인으로 되돌려 보내는 일을 막는다.
+	        TOKEN_REFRESHED_AT.put(user.getUserUuid(), Long.valueOf(System.currentTimeMillis()));
 	        
 	        
 	        return jsonResponse.get("access_token").getAsString(); //response.toString();
