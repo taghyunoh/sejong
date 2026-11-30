@@ -1452,4 +1452,15 @@
 		ORDER BY time_grp;		
 		]]>  
 	</select>
+	<!-- [2026-11-30] i-SENS 클라이언트 구분(T_BLDCON_MST.CLIENT_NO) : 2 = 새 Client ID 로 발급한 토큰, NULL·1 = 옛 Client ID.
+	     토큰 갱신은 발급한 클라이언트로만 된다 — 옛 사용자는 옛 것으로 계속 갱신하고, 새로 연동(재연동 포함)한 사용자만 2 가 된다.
+	     insertToken 의 ON DUPLICATE 는 이 칸을 건드리지 않는다(갱신 때 값 유지). DDL : docs/sql/BLDCON_DDL_CLIENT_NO_2026-11-30.sql -->
+	<select id="selectTokenClient" parameterType="String" resultType="String">
+		SELECT IFNULL(CLIENT_NO, '1') FROM T_BLDCON_MST WHERE USER_UUID = #{userUuid}
+	</select>
+
+	<update id="updateTokenClient" parameterType="map">
+		UPDATE T_BLDCON_MST SET CLIENT_NO = #{clientNo} WHERE USER_UUID = #{userUuid}
+	</update>
+
 </mapper>

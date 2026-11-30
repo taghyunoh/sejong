@@ -172,4 +172,14 @@ public class BloodServiceImpl implements BloodService {
 		// TODO Auto-generated method stub
 		return bloodMapper.getActionBloodChart(map);
 	}
+
+	@Override
+	public String selectTokenClient(String userUuid) {
+		return bloodMapper.selectTokenClient(userUuid);
+	}
+
+	@Override
+	public int updateTokenClient(Map<String, Object> map) {
+		return bloodMapper.updateTokenClient(map);
+	}
 }

@@ -69,6 +69,13 @@ public class BloodController {
 	@Value("${blood.client.secret}")
 	private String clientSecret;
 
+	// [2026-11-30] i-SENS 새 애플리케이션(신규 연동·재연동용) — Secret 이 비면 안 쓴다(종전 동작)
+	@Value("${blood.client2.id:}")
+	private String clientId2;
+
+	@Value("${blood.client2.secret:}")
+	private String clientSecret2;
+
 	@Value("${blood.token.url}")
 	private String tokenUrl;
 
@@ -299,10 +306,11 @@ public class BloodController {
 			res.IsSucceed = false; res.Message = "인가코드(code)가 없습니다."; return res;
 		}
 
+		final String linkNo = linkClientNo(); final String[] linkCl = clientOf(linkNo);   // [2026-11-30] getAuth 와 같은 클라이언트로 교환한다
 		String requestBody = "grant_type=authorization_code"
 				+ "&code=" + code
-				+ "&client_id=" + clientId
-				+ "&client_secret=" + clientSecret
+				+ "&client_id=" + linkCl[0]
+				+ "&client_secret=" + linkCl[1]
 				+ "&redirect_uri=" + redirectUri;
 
 		try {
@@ -334,6 +342,7 @@ public class BloodController {
 			tk.put("refresh_token", jr.has("refresh_token") ? jr.get("refresh_token").getAsString() : null);
 			tk.put("expires_in",    jr.has("expires_in")    ? jr.get("expires_in").getAsString()    : null);
 			bloodService.insertToken(tk);
+			markClient(userUuid, linkNo);   // [2026-11-30] 이 토큰은 어느 클라이언트 것인지 적는다
 			res.IsSucceed = true;
 			res.Data = "토큰 저장 완료";
 			return res;
@@ -383,12 +392,41 @@ public class BloodController {
 		}
 	}
 
+	/* ===== [2026-11-30] i-SENS 클라이언트 두 개 함께 쓰기 =====
+	 *  옛 Client ID 는 등록 계정을 알 수 없어 Callback 주소를 고칠 수 없다(신규 연동·재연동이 INVALID_REDIRECT_URI 로 막힘).
+	 *  → 새 애플리케이션(Client ID 2)을 등록해 「새로 연동하는 사람」만 그쪽으로 받는다. 이미 연동된 사용자의 토큰은 옛 클라이언트가
+	 *    발급한 것이라 옛 클라이언트로만 갱신된다 — T_BLDCON_MST.CLIENT_NO 로 사용자마다 어느 쪽인지 기억한다(NULL·1 = 옛, 2 = 새).
+	 *  새 클라이언트 Secret 이 비어 있으면 전부 옛 클라이언트로 동작한다(종전과 같다). */
+	private boolean hasClient2() {
+		return clientId2 != null && !clientId2.trim().isEmpty() && clientSecret2 != null && !clientSecret2.trim().isEmpty();
+	}
+	/** 새로 연동할 때 쓸 클라이언트 번호 */
+	private String linkClientNo() { return hasClient2() ? "2" : "1"; }
+	/** 번호 → {client_id, client_secret} */
+	private String[] clientOf(String no) {
+		return ("2".equals(no) && hasClient2()) ? new String[] { clientId2.trim(), clientSecret2.trim() } : new String[] { clientId, clientSecret };
+	}
+	/** 이 사용자의 토큰을 발급한 클라이언트 번호. 칸이 없거나(DDL 전) 조회 실패면 옛 것(1)으로 본다 */
+	private String clientNoOf(String userUuid) {
+		try { return "2".equals(bloodService.selectTokenClient(userUuid)) ? "2" : "1"; } catch (Exception e) { return "1"; }
+	}
+	/** 연동(인가코드 교환) 직후 어느 클라이언트로 받았는지 적는다. 실패해도 연동 자체는 살린다(로그만) */
+	private void markClient(String userUuid, String no) {
+		try {
+			Map<String, Object> m = new HashMap<String, Object>(); m.put("userUuid", userUuid); m.put("clientNo", no);
+			bloodService.updateTokenClient(m);
+		} catch (Exception e) {
+			log.warn("i-SENS CLIENT_NO 기록 실패(T_BLDCON_MST.CLIENT_NO 칸이 있는지 확인): " + e.getMessage());
+		}
+	}
+
 	/** refresh_token 으로 access_token 재발급 후 T_BLDCON_MST 갱신. 성공 시 새 access_token, 실패 시 null */
 	private String refreshAndSaveToken(String userUuid, String refreshTokenStr) {
 		try {
+			final String[] rc = clientOf(clientNoOf(userUuid));   // [2026-11-30] 토큰을 발급한 클라이언트로 갱신한다
 			String requestBody = "grant_type=refresh_token"
-					+ "&client_id=" + clientId
-					+ "&client_secret=" + clientSecret
+					+ "&client_id=" + rc[0]
+					+ "&client_secret=" + rc[1]
 					+ "&refresh_token=" + refreshTokenStr;
 
 			URL url = new URL(tokenUrl);
@@ -474,7 +512,7 @@ public class BloodController {
 	            ? (String) params.get("redirect_uri") : "";
 	    String redirect = authUrl
 	            + "?response_type=code"
-	            + "&client_id=" + clientId
+	            + "&client_id=" + clientOf(linkClientNo())[0]   // [2026-11-30] 새로 연동하는 사람은 새 클라이언트로
 	            + "&redirect_uri=" + redirectUri;
 	    Map<String, String> responseMap = new HashMap<>();
 	    responseMap.put("redirectUrl", redirect);

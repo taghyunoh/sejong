@@ -207,4 +207,14 @@ public class BloodServiceImpl implements BloodService {
 
 
 	
+
+	@Override
+	public String selectTokenClient(String userUuid) {
+		return bloodMapper.selectTokenClient(userUuid);
+	}
+
+	@Override
+	public int updateTokenClient(Map<String, Object> map) {
+		return bloodMapper.updateTokenClient(map);
+	}
 }

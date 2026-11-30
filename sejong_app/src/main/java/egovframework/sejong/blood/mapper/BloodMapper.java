@@ -64,4 +64,8 @@ public interface BloodMapper {
 	Map<String, Object> getBMI(String userUuid);
 	
 	int deleteToken(String userUuid);
+
+	/** [2026-11-30] 이 사용자의 토큰을 발급한 i-SENS 클라이언트 번호 — '2' = 새 Client ID, 그 밖(NULL·1) = 옛 Client ID */
+	String selectTokenClient(String userUuid);
+	int updateTokenClient(Map<String, Object> map);
 }
