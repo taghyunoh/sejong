@@ -441,6 +441,22 @@
 	function getAuth() {
 	  const ctx = _safeCtx();
 
+	  /* ★[2026-11-30] 되돌이 방지 — 「i-SENS 로그인 → 앱 → 다시 i-SENS → …」 가 끝없이 도는 것을 막는다.
+	     연동은 됐는데 혈당 자료를 못 받아 서버가 재연동(REAUTH)이라고 답하면, i-SENS 는 이미 로그인된 상태라 묻지도 않고
+	     바로 되돌려 보내고 앱은 또 보낸다(새 Client ID 로 연동한 계정에서 실측). 2분 안에 세 번째면 보내지 않고 안내만 한다.
+	     첫 연동(1번) · 한 번 더 시도(2번)까지는 종전대로 간다. 탭을 닫으면 횟수는 지워진다(sessionStorage). */
+	  try {
+	    var _nowMs = Date.now(), _last = +(sessionStorage.getItem('isensAuthAt') || 0), _cnt = +(sessionStorage.getItem('isensAuthCnt') || 0);
+	    _cnt = (_nowMs - _last < 120000) ? _cnt + 1 : 1;
+	    sessionStorage.setItem('isensAuthAt', String(_nowMs)); sessionStorage.setItem('isensAuthCnt', String(_cnt));
+	    if (_cnt > 2) {
+	      console.warn('[getAuth] i-SENS 재로그인이 되풀이되어 멈춥니다. count=' + _cnt);
+	      if (!window.__isensLoopTold) { window.__isensLoopTold = true; alert('i-SENS 연동은 되었지만 혈당 자료를 아직 받아오지 못했습니다.\n잠시 후 다시 열어 주세요. 계속되면 관리자에게 문의해 주세요.'); }
+	      return;
+	    }
+	  } catch (e) { /* sessionStorage 를 못 쓰면 종전대로 */ }
+
+
 	  // redirectUri 안전 생성
 	  const redirectUri = _abs((ctx || '') + '/goBloodPage.do') || (location.origin + '/goBloodPage.do');
 	  if (!redirectUri || _isBad(redirectUri)) {
