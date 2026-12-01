@@ -528,3 +528,40 @@ API 직접 12건 동시 **전원 200 · FreeTier 0**(직전 같은 조건에서 
   이때 화면의 주의음식·추천운동 TOP3 **이름만** ctx 에 실어 보낸다(`_chatGuideCtx`) — 실측: "흰쌀밥과 짜장면
   섭취량을 조절하시면서 걷기 운동을…" 처럼 앱 데이터를 문장에 녹여 답한다. 입력줄 🗑(전체삭제)는 사용자
   요청으로 제거(주석에 복원법), 진행바는 「AI 생각중…」 + 부트스트랩식 파란 줄무늬 바로 확정.
+
+## ★★[2026-12-01] i-SENS 클라이언트 — **두 개 쓰려던 것을 되돌려 옛 것 하나로** (CLIENT_NO 포함)
+
+> ***"연동만 안 되고 기존 사용자는 멀쩡" 이면 이 항목부터 볼 것.*** 11-30 ↔ 12-01 로 하루 만에 왕복했다.
+
+- **경위** : 옛 Client(`6e40317a…`)로 **신규·재연동이 `INVALID_REDIRECT_URI` 로 막혔다**(그 앱을 등록한
+  i-SENS 계정을 몰라 Callback 주소를 못 고침). 11-30 에 **새 애플리케이션(allCare, `2bec9028…`)을 추가**해
+  「새로 연동하는 사람만 새 클라이언트」로 받게 했다(다른 PC 작업). → **12-01 i-SENS 가 "한 서비스에 앱 두 개는
+  불가" 라고 해서 새 클라이언트를 제거**하고 옛 것 하나로 되돌렸다.
+- **지금 상태** : `application.properties` 에 **`blood.client2.*` 없음** ⇒ `hasClient2()=false` ⇒
+  연동·갱신 모두 옛 클라이언트. **2클라이언트 코드(BloodController `clientOf`·`linkClientNo`·`markClient`,
+  `T_BLDCON_MST.CLIENT_NO`)는 그대로 두되 잠들어 있다** — 되살리려면 두 줄만 다시 넣으면 된다.
+- ⚠**두 앱 설정은 항상 같이 간다** — sejong_app 과 sejong-web 이 **같은 T_BLDCON_MST 토큰**을 갱신한다.
+  한쪽만 client2 가 켜져/꺼져 있으면 그쪽이 엉뚱한 키로 갱신해 400/401 → 재연동 유도 → 그 재연동도 막힘.
+  (sejong-web 은 의사화면 CGM batch pull 이 같은 토큰을 쓴다.)
+- **`CLIENT_NO` 는 설정이 아니라 「이 토큰을 발급한 클라이언트」 기록이다.** 손으로 고치지 말 것 —
+  토큰과 어긋나면 갱신이 바로 깨진다. **재연동이 성공하면** `markClient()` 가 자동으로 `'1'` 로 적는다
+  (실패하면 DB 는 안 건드리므로 옛 값 그대로 — 2026-12-01 한용기님 건이 이것이었다).
+- **판별법** : 연동 버튼 → i-SENS 오류화면이면 **주소창의 `redirect_uri=` 값**을 보고, 그 주소가 i-SENS 에
+  등록돼 있는지 확인한다. 기존 사용자가 멀쩡한 건 **갱신만 하기 때문**(갱신은 redirect_uri 검사를 안 한다).
+- **i-SENS 에 등록 요청할 Callback URL 2개** (옛 앱 기준) :
+  | 앱 | 주소 |
+  |---|---|
+  | Sejong_APP(환자앱) | `https://allcare24.kr/app/goBloodPage.do` |
+  | sejong-web(의사·관리자) | `https://allcare24.kr/patient/isensCallback.do` |
+- **배포** : 이번 변경은 **설정값뿐이라 WAR 재빌드가 필요 없다.** 운영 `webapps/app/WEB-INF/classes/` 와
+  `webapps/ROOT/WEB-INF/classes/` 의 `application.properties` 를 교체하고 각각 `touch WEB-INF/web.xml`.
+  ⚠프로퍼티는 **기동 시점에 읽으므로** 컨텍스트 재적재(또는 재기동) 전에는 절대 안 바뀐다.
+- ⚠폐기한 새 애플리케이션 Secret 이 **git 이력에 남아 있다** — i-SENS 에 앱 삭제·키 폐기를 요청할 것.
+
+### 곁가지 둘 (같은 날)
+
+- **WAR 빌드 실패(`PluginExecutionException`) → Eclipse `Alt+F5` Update Maven Project 로 해결.**
+  `Update project configuration from pom.xml` + `Refresh workspace resources` + `Clean projects` 체크.
+  pom·소스가 아니라 **m2e 가 들고 있던 옛 프로젝트 설정**이 원인이었다(sejong-web 은 멀쩡했다).
+- ⚠**설정 파일을 스크립트로 고칠 때 `open(path,'w')` 로 열지 말 것** — 쓰다가 예외가 나면 **0바이트로 남는다**
+  (12-01 실제 발생, git 커밋본으로 복구). **임시 파일에 쓰고 `os.replace` 로 바꿀 것.**
