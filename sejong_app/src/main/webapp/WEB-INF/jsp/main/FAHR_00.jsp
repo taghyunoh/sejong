@@ -430,6 +430,22 @@
 	function _abs(u){ try { return new URL(u, location.origin).toString(); } catch { return null; } }
 	function _userError(msg){ alert('[사용자 오류] ' + msg); }
 
+	/* [2026-12-02] i-SENS 등록 redirect_uri 를 "고정"으로 보낸다.
+	   redirect_uri 는 i-SENS 에 등록된 문자열과 글자까지 똑같아야 한다. 종전처럼 location.origin + 컨텍스트로
+	   조립하면 WebView/간이브라우저에서 컨텍스트(/app)가 빠지거나 origin 이 달라져 INVALID_REDIRECT_URI 가 났다
+	   (재연동 사용자에게서 실측). 운영은 등록값으로 고정, localhost 만 종전 방식(그 경우 i-SENS 에 localhost 도 등록).
+	   ★인가(getAuth)와 토큰(getToken) 두 곳이 반드시 같은 값을 써야 한다. */
+	function _isensRedirectUri(){
+	  try {
+	    var h = (location.hostname || '');
+	    if (h.indexOf('localhost') === -1 && h.indexOf('127.0.0.1') === -1) {
+	      return 'https://allcare24.kr/app/goBloodPage.do';   // i-SENS 등록값(byte-for-byte)
+	    }
+	  } catch (e) {}
+	  var ctx = (typeof _safeCtx === 'function' ? _safeCtx() : '') || '';
+	  return _abs(ctx + '/goBloodPage.do') || (location.origin + '/goBloodPage.do');
+	}
+
 	/* === 그대로 사용 가능 === */
 	function redirectToLogin() {
 	  const next = encodeURIComponent(location.href);
@@ -461,7 +477,7 @@
 
 
 	  // redirectUri 안전 생성
-	  const redirectUri = _abs((ctx || '') + '/goBloodPage.do') || (location.origin + '/goBloodPage.do');
+	  const redirectUri = _isensRedirectUri();   // [2026-12-02] 등록값 고정 (위 _isensRedirectUri 참고)
 	  if (!redirectUri || _isBad(redirectUri)) {
 	    _userError('잘못된 이동 경로입니다. 다시 로그인해주세요.');
 	    return redirectToLogin();
@@ -539,7 +555,7 @@
   function getToken(){
 	  	const urlParams = new URLSearchParams(window.location.search);
 	  	var formData = {
-	  		redirect_uri : window.location.origin + CommonUtil.getContextPath() + '/goBloodPage.do',
+	  		redirect_uri : _isensRedirectUri(),   // [2026-12-02] 인가 때와 같은 등록값 고정
 	  		code : urlParams.get('code')
 			}
 		
