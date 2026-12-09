@@ -614,6 +614,14 @@ function reqAuth(){
 		});
 		return;
 	}
+	if(phone == "5194"){   // [2026-12-09] 01077255194 간편 접속(시연용) — 5380 과 같은 방식
+		CommonUtil.callSyncAjax(CommonUtil.getContextPath() + "/testUser5.do","POST",'',function(response){
+			console.log(response.Data);
+			alert("테스트 유저");
+			location.replace(CommonUtil.getContextPath() + "/mainPage.do");
+		});
+		return;
+	}
 	if(phone.length < 10){
 		alert("휴대폰 번호를 정확히 입력해 주세요.");
 		return;

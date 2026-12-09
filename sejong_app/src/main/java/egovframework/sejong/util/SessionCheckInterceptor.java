@@ -49,6 +49,7 @@ public class SessionCheckInterceptor implements HandlerInterceptor {
 			"/testUser.do",     // 테스트/간편 로그인(세션 생성)
 			"/testUser2.do",
 			"/testUser4.do",    // 테스트/간편 로그인(세션 생성)
+			"/testUser5.do",    // 테스트/간편 로그인(세션 생성) [2026-12-09] 5194
 			"/testUser3.do",    // 카카오 이메일 로그인(세션 생성)
 			"/callback.do",     // 구글 OAuth 콜백
 			"/getSignList.do",  // 로그인 화면 약관 조회
