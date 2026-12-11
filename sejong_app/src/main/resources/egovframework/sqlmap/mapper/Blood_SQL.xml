@@ -466,6 +466,8 @@
   		  FROM T_BLDINF_TRAN
 		 WHERE USER_UUID = #{userId}
 		   AND IFNULL(UPT_VALUE, 0) > 0
+		   <!-- [2026-12-11] 미래 시각 자료 제외 (getTodayBlood 와 같은 기준) -->
+		   AND CGM_DTM <![CDATA[<=]]> NOW()
 	</select>
 	
 	
@@ -1369,6 +1371,8 @@
      	WHERE 
      	USER_UUID = #{userUuid} AND
        	DATE(CGM_DTM) = CURDATE()
+       	<!-- [2026-12-11] 미래 시각 자료(시간대가 꼬여 +9시간으로 들어온 측정)를 「현재혈당」으로 집지 않는다 — 연속혈당 화면과 같은 기준 -->
+       	AND CGM_DTM <![CDATA[<=]]> NOW()
  		   ORDER BY CGM_DTM DESC
  		 	LIMIT 2
 	</select>  

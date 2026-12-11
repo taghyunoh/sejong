@@ -26,7 +26,42 @@ public class BloodServiceImpl implements BloodService {
 	public int insertBloodData(List<BloodDTO> bloodDataList) {
 		System.out.println("blood IMPL");
 		System.out.println(bloodDataList.toString());
-		return bloodMapper.insertBloodData(bloodDataList);
+		// [2026-12-11] 미래 시각 측정값은 저장하지 않는다 — 빈 목록이면 INSERT 를 만들지 않는다(foreach 가 비면 SQL 문법 오류)
+		List<BloodDTO> ok = dropFuture(bloodDataList);
+		if (ok.isEmpty()) return 0;
+		return bloodMapper.insertBloodData(ok);
+	}
+
+	/* ★[2026-12-11] 측정 시각이 「지금 + 10분」보다 늦은 자료는 버린다.
+	 *  사례 : 김동근(e42e9c82) — 케어센스 앱 재설치 직후 측정 1건(센서 순번 559)이 i-SENS 에서 +9시간(11:52 → 20:52)으로 한 번 더 내려와
+	 *         홈 「현재혈당」이 미래 값(오후 08:52)을 보여 줬다. 측정은 미래에 있을 수 없으므로 시각이 틀린 자료다.
+	 *  기준 시계 = 한국시간. 저장 SQL(insertBloodData)이 event_at 의 '+' 앞 벽시계 시각을 그대로 CGM_DTM 에 넣으므로 같은 방식으로 읽어 비교한다.
+	 *  10분 여유 = 폰·센서·서버 시계 차이(측정 간격 5분). 시각을 못 읽는 자료는 종전대로 둔다(버리지 않는다). */
+	private static final long FUTURE_SLACK_MIN = 10;
+
+	static List<BloodDTO> dropFuture(List<BloodDTO> list) {
+		List<BloodDTO> out = new java.util.ArrayList<>();
+		if (list == null) return out;
+		java.time.LocalDateTime limit = java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Seoul")).plusMinutes(FUTURE_SLACK_MIN);
+		int dropped = 0;
+		for (BloodDTO d : list) {
+			java.time.LocalDateTime t = eventLocal(d.getEventAt());
+			if (t != null && t.isAfter(limit)) { dropped++; System.out.println("[blood] 미래 시각 측정값 제외: " + d.getEventAt() + " seq=" + d.getSeqNumber()); continue; }
+			out.add(d);
+		}
+		if (dropped > 0) System.out.println("[blood] 미래 시각 " + dropped + "건 제외 / " + list.size() + "건 중");
+		return out;
+	}
+
+	/** "2026-12-11T11:52:36+09:00" → 2026-12-11T11:52:36 (저장 SQL 과 같은 규칙 : '+' 앞, 끝의 Z 제거). 못 읽으면 null. */
+	static java.time.LocalDateTime eventLocal(String s) {
+		if (s == null) return null;
+		String v = s.trim();
+		int p = v.indexOf('+');
+		if (p > 0) v = v.substring(0, p);
+		if (v.endsWith("Z")) v = v.substring(0, v.length() - 1);
+		if (v.length() > 19) v = v.substring(0, 19);
+		try { return java.time.LocalDateTime.parse(v); } catch (Exception e) { return null; }
 	}
 
 	@Override
