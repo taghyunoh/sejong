@@ -14,6 +14,45 @@
 - git 저장소는 **상위 폴더(C:\Users\user\git\sejong) 하나**로 sejong_app + sejong-web을 함께 관리.
 - 백업: `C:\Users\user\git\sejong\backup_20260731\` (소스 2종 + .git 이력 zip).
 
+## ★★[2026-12-13] 비밀값 → 서버 환경변수 (파일에는 `${이름:}` 만)
+
+> ***"새 WAR 를 올렸더니 로그인부터 안 된다 / DB 에 못 붙는다" 면 이 항목부터 볼 것.***
+> 사용자용 안내(순서·명령 포함) = [docs/비밀값_환경변수_이관_안내_2026-12-13.md](../docs/비밀값_환경변수_이관_안내_2026-12-13.md)
+
+- **배경**: 2026-11-30 Google Cloud 가 「공개 저장소 `application.properties` 에서 OAuth 비밀번호 발견」 경고. 같은 저장소에
+  i-SENS·NCP·가비아·DB 접속정보도 평문이었다. → **sejong_app · sejong-web 둘 다** Gemini 키와 같은 `${ENV:}` 방식으로 옮겼다.
+- **이름 표**(값은 어디에도 적지 않는다):
+  | 환경변수 | 설정 항목 | 파일 | 앱 |
+  |---|---|---|---|
+  | `SEJONG_DB_URL` · `SEJONG_DB_USERNAME` · `SEJONG_DB_PASSWORD` | dataSource url·username·password | `context-datasource.xml` | 둘 다 |
+  | `ISENS_CLIENT_SECRET` | `blood.client.secret` | `application.properties` | 둘 다(같은 값) |
+  | `GOOGLE_CLIENT_SECRET` | `…google.client-secret` | `application.properties` | sejong_app |
+  | `GABIA_SMS_API_KEY` | `gabia.sms.apiKey` | `globals.properties` | sejong_app |
+  | `NCP_ACCESS_KEY` · `NCP_SECRET_KEY` | `ncp.accessKey` · `ncp.secretKey` | `globals.properties` | sejong_app |
+  | `GEMINI_API_KEY` | `api.gemini.key` | (종전 그대로) | 둘 다 |
+- **그대로 둔 것**: `kakao.javascript.key` — 브라우저로 그대로 나가는 공개용 키(보호는 카카오 콘솔의 도메인 등록). 구글 client-id·발신번호·아이디류도 그대로.
+- ⚠⚠**배포 순서 — 환경변수가 먼저, WAR 가 나중.** 새 WAR 에는 값이 없다. `setenv.sh` 에 8개를 넣고 **톰캣 재기동**(환경변수는
+  기동 때 한 번만 읽는다 — `touch web.xml` 로는 안 바뀐다, konet 도 같이 내려간다)한 **뒤에** WAR 를 올릴 것.
+  이번 변경은 `web.xml`·설정 XML·새 클래스가 함께 바뀌어 **파일 몇 개만 갈아 끼우면 안 되고 WAR 통째로**(두 앱 모두).
+- **`SecretsBootstrap`**(두 앱에 하나씩, `egovframework.sejong.util`) — `web.xml` 의 `globalInitializerClasses` 로 등록.
+  ①로컬 값 파일을 스프링 Environment 맨 뒤에 싣고 ②빈 이름을 **ERROR 로 찍는다**(값은 안 찍는다).
+  판별 = `grep "비밀값" catalina.out` → `[비밀값 점검] 필요한 9개가 모두 들어 있습니다`(sejong-web 은 5개)면 정상,
+  `[비밀값 누락] 환경변수 ○○ 가 비어 있습니다` 면 그 이름이 `setenv.sh` 에 없거나 오타.
+- **로컬 PC = 값 파일** `<내 계정 폴더>/.sejong/secrets.properties` (이 PC 는 `C:\Users\HYUN\.sejong\`). **저장소 밖**이라 git·WAR 에 안 들어간다.
+  이름은 위 표와 같다. 우선순위 = `-D` > OS 환경변수 > 이 파일. 값을 고치면 **서버 Restart 만**(Eclipse 재시작 불필요 — 환경변수 방식과 다른 점).
+  다른 PC(계정 `user`)는 파일을 직접 복사해야 한다. 경로를 바꾸려면 `SEJONG_SECRETS_FILE`.
+- **[함정] sejong_app 루트 컨텍스트의 치환기를 바꿨다** — `context-common.xml` 의 `PropertyPlaceholderConfigurer`(옛 방식)는
+  OS 환경변수만 보고 **스프링 Environment 를 안 본다** → 로컬 값 파일의 `SEJONG_DB_*` 를 못 읽는다. 그래서
+  `PropertySourcesPlaceholderConfigurer` 로 교체했다(globals.properties 를 읽는 동작은 같다). **되돌리면 로컬에서 DB 가 안 붙는다.**
+- **같이 고친 누출 2곳**: ①`LoginController.MyClientConfig` 가 기동 때 **구글 비밀번호를 콘솔(catalina.out)에 그대로 찍던 것** →
+  「설정됨/비어 있음」만. ②`main/register.jsp` 에 i-SENS `client_secret` 이 **화면(JS)에 박혀 있던 것** 삭제(서버 `getToken.do` 는 그 값을 안 쓴다).
+- **git 에 남은 사본**(내용을 고칠 수 없는 종류 — 추적 해제로 정리, 사용자 확인 대기): `sejong_app/out/`(옛 .class 에 i-SENS 값),
+  `backup_20260731/*.zip`(옛 설정 + git 이력). `.gitignore` 는 반영됨.
+- **검증(2026-12-13)**: 두 앱 전체 javac(자바 8) 통과 · 실제 설정 파일을 스프링으로 읽혀 9개(5개) 값이 로컬 파일과 일치 ·
+  환경변수가 파일을 이김 · 값이 없으면 이름별 ERROR · 실제 `web.xml` 의 context-param 을 `ContextLoader` 에 넘겨 초기화기가 불림.
+  **못 한 것**: 톰캣(Eclipse/운영)에 실제로 올려 화면까지 확인 · DB 실제 접속 · 구글/i-SENS/문자 실제 호출.
+- ⚠**새 비밀값을 추가할 때**: 설정 파일엔 `${새이름:}` 만 → `SecretsBootstrap.REQUIRED` 에 한 줄 → 서버 `setenv.sh` + 로컬 값 파일 → 안내 문서 표.
+
 ## ★★[완료 2026-08-13] 운동·식사 등록 저장 실패 — ***URL 을 루트 절대경로로 불러서***
 
 > ***"로컬은 되는데 운영만 안 된다" 면 이 항목부터 볼 것.*** 아래 CDN jQuery 건과 두 겹으로 겹쳐 있었다.
@@ -181,7 +220,7 @@
 - 미로그인 상태로 `*.do` AJAX 호출 시 **401 + `sessionExpired:true`** 가 정상 응답이다(엔드포인트가 죽은 게 아님).
 
 ## ★서버(운영) 배포 시 체크리스트 — 키는 서버에 따로 넣어야 한다
-- **환경 분리(dev/prod)가 프로젝트에 아예 없다**(2026-08-13 전수 확인). profile 파일도, 환경별 properties 도 없고 **DB 조차 `context-datasource.xml` 에 원격 주소가 하드코딩**(`jdbc:mysql://211.47.75.102:3306/dbhannetit02`)되어 **로컬·서버가 같은 DB 를 본다.** → WAR 하나가 어디서든 동일하게 동작하므로 **서버에서 갈아끼울 설정은 `GEMINI_API_KEY` 하나뿐**이다.
+- **환경 분리(dev/prod)가 프로젝트에 아예 없다**(2026-08-13 전수 확인). profile 파일도, 환경별 properties 도 없고 **DB 조차 `context-datasource.xml` 에 원격 주소가 하드코딩**되어(※2026-12-13 부터는 주소·계정·비밀번호를 환경변수 `SEJONG_DB_*` 로 읽는다 — 주소 자체는 문서에 적지 않는다) **로컬·서버가 같은 DB 를 본다.** → WAR 하나가 어디서든 동일하게 동작하므로 **서버에서 갈아끼울 설정은 `GEMINI_API_KEY` 하나뿐**이다. ⚠**[2026-12-13 정정] 이제 하나가 아니다** — 비밀값 8개가 환경변수로 옮겨졌다. 맨 위 「★★비밀값 → 서버 환경변수」 절 참고.
   - ※ 뒤집어 말하면 **로컬 테스트가 운영 데이터에 붙는다.** `testUser2.do` 로 잡히는 것도 실계정이다. 쓰기가 있는 기능을 로컬에서 시험할 땐 주의.
 - 프로젝트 "바깥" 설정 2가지: ① **Google·Kakao 콘솔에 서버 도메인/리디렉션 URI 등록**(코드 아님, 배포만으로 안 됨) ② 서버에서 `generativelanguage.googleapis.com:443` **아웃바운드 허용**(막히면 증상이 똑같이 `"LLM 응답 없음"`).
 - **`GEMINI_API_KEY` 는 소스에도 WAR 에도 없다.** 로컬 PC 의 OS 환경변수에만 있으므로 **WAR 만 올리면 서버 챗봇은 죽는다.** 증상은 `{"IsSucceed":false,"Message":"LLM 미설정"}` → 화면엔 에러 없이 안내문구만 뜬다. **정상처럼 보여서 놓치기 쉬움.**
@@ -196,7 +235,7 @@
   - **`application.properties` 에 키를 직접 적지 말 것** — 커밋되고 WAR 에 그대로 들어간다.
 - **★키만 넣으면 안 된다 — 코드도 같이 올려야 한다.** 위 "모델 별칭" 절의 `BloodController` 수정(thinkingLevel 등)이 빠진 채 키만 넣으면 여전히 `"LLM 응답 없음"` 이 뜬다. **키 설정 + 코드 배포는 세트.**
 - 반영 확인은 로컬과 동일하게 `testUser2.do` → `chatAsk.do` (위 "로컬 개발 환경" 절의 curl). `IsSucceed:true` + 한글 답변이면 성공, `"LLM 미설정"` 이면 환경변수가 JVM 에 안 들어간 것.
-- 참고: **서버에 추가로 넣을 환경변수는 `GEMINI_API_KEY` 하나뿐.** `OPENAI_API_KEY` 는 AiController 가 비활성이라 미사용이고, 나머지 시크릿(Google OAuth client-secret · i-Sens `blood.client.secret` · kakao js key)은 `application.properties` 에 **평문으로 커밋되어 있다** — 그래서 서버 설정은 불필요하지만, 저장소(github.com/taghyunoh/sejong)에 노출된 상태라 Gemini 키처럼 환경변수로 빼는 정리가 필요하다. → 아래 대기 항목.
+- ~~참고: 서버에 추가로 넣을 환경변수는 `GEMINI_API_KEY` 하나뿐.~~ ⚠**[2026-12-13 정정] 틀린 기록이 됐다.** 평문으로 커밋돼 있던 시크릿(Google OAuth client-secret · i-Sens `blood.client.secret` · NCP · 가비아 · DB 접속정보)을 전부 환경변수로 옮겼다 → **서버 `setenv.sh` 에 8개를 더 넣어야 새 WAR 가 뜬다.** 이름 표는 맨 위 「★★비밀값 → 서버 환경변수」 절. `OPENAI_API_KEY` 는 AiController 가 비활성이라 여전히 미사용. kakao js key 는 브라우저로 나가는 공개용 키라 파일에 그대로 둔다.
 
 ## ★★운영 서버(139.150.73.139) — 실측 2026-08-13
 
@@ -285,10 +324,12 @@ API 직접 12건 동시 **전원 200 · FreeTier 0**(직전 같은 조건에서 
 
 ## 대기/미완
 - [대기] AI 챗봇 서버 LLM(/blood/chatAsk.do)·blood_qa.js 지식 확장, 식사/운동 미등록 시 안내문(기획 주석) 여부.
-- [대기] 평문 시크릿을 Gemini 키와 같은 `${ENV:}` 방식으로 이관. **이미 git 이력에 올라간 값이라 이관과 함께 재발급(폐기)이 필요**하다. 2026-07-11 에 OpenAI 키를 같은 이유로 제거한 선례 있음. 범위(2026-08-13 전수 확인):
-  - `application.properties` — Google OAuth client-secret / i-Sens `blood.client.secret` / kakao js key
-  - `egovframework/conf/globals.properties` — NCP `accessKey`·`secretKey` / Gabia `sms.apiKey`
-  - `egovframework/spring/context-datasource.xml` — **DB 접속정보 평문**(url·username·password)
+- [코드 완료 2026-12-13 / **사용자 작업 대기**] 평문 시크릿 → 환경변수 이관. 코드·설정은 끝났고(맨 위 「★★비밀값 → 서버 환경변수」 절), 남은 것은 사람이 할 일:
+  - [ ] 저장소 비공개 전환
+  - [ ] 운영 `setenv.sh` 에 환경변수 8개 넣기 → 톰캣 재기동 → **그다음에** 새 WAR 2개 배포 (순서 뒤집으면 DB 접속 불가)
+  - [ ] 새 값 발급·옛 값 폐기: 구글 → NCP → 가비아 → i-SENS(2026-12-01 폐기한 두 번째 앱 Secret 포함) → DB 비밀번호(맨 마지막)
+  - [ ] git 에 올라가 있는 사본 정리: `git rm -r --cached sejong_app/out` · `git rm -r --cached backup_20260731` (`.gitignore` 는 이미 반영)
+  - 이력(옛 커밋)에 남은 값은 다시 쓰지 않는다 — **재발급으로 무효화**가 답. 2026-07-11 OpenAI 키도 같은 방식이었다.
 - [완료 2026-08-13] 새 Gemini 키 **paid tier 확인됨**. 무료/유료는 호출 성공 여부로는 구분되지 않고 **RPM 한도로 판별**한다 — 무료 tier 는 flash 계열 약 10 RPM 이라 동시 요청을 몰면 429 가 뜨고 에러 본문의 quota 이름에 `FreeTier` 문자열이 그대로 박혀 나온다. 50건 동시 요청 전원 200(429 0건) → 유료. `chatAsk.do` 로 25건 동시 요청해도 전원 성공하므로 **앱 JVM 이 쥔 키도 유료 키**임이 함께 확인된다(환경변수가 제대로 상속됐다는 뜻).
 
 ## ✅[2026-08-20] 식사등록 — 음식 검색 목록을 **닫을 방법이 없었다**

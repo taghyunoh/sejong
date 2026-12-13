@@ -421,7 +421,8 @@ public class LoginController {
 	    public void print() {
 	        System.out.println("✅ [MyClientConfig 초기화]");
 	        System.out.println("Client ID: " + clientId);
-	        System.out.println("Client Secret: " + clientSecret);
+	        // [2026-12-13] 비밀번호 값을 로그(catalina.out)에 그대로 찍던 것을 「있음/비어 있음」만 찍게 바꿨다
+	        System.out.println("Client Secret: " + ((clientSecret == null || clientSecret.trim().isEmpty()) ? "(비어 있음 — 환경변수 GOOGLE_CLIENT_SECRET 확인)" : "(설정됨)"));
 	    }
 	}	
     @Autowired

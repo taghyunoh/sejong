@@ -22,7 +22,11 @@
 			<value>60</value>
 		</property>
 	</bean>
-	<bean id="propertyConfigurer" class="org.springframework.beans.factory.config.PropertyPlaceholderConfigurer">
+	<!-- [2026-12-13] PropertyPlaceholderConfigurer(옛 방식) → PropertySourcesPlaceholderConfigurer.
+	     옛 것은 OS 환경변수만 보고 스프링 Environment 를 안 본다 — 로컬 값 파일(~/.sejong/secrets.properties,
+	     SecretsBootstrap 이 Environment 에 싣는다)의 SEJONG_DB_* 를 context-datasource.xml 이 못 읽는다.
+	     globals.properties 를 읽어 ${...} 를 채우는 동작은 그대로다. -->
+	<bean id="propertyConfigurer" class="org.springframework.context.support.PropertySourcesPlaceholderConfigurer">
    		<property name="locations" value="classpath:/egovframework/conf/globals.properties"/>
  	</bean>
 	

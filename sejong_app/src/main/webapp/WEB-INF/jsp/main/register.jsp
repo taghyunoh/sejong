@@ -117,7 +117,8 @@
 		    
 		    	var formData = {
 		    		client_id : '6e40317a-7072-49f7-8bfd-e738402d677e',
-		    		client_secret : 'cSiZ4u9uZqW7KCuYEi3CyhDPeA5Jf0BI7JHrw-TsoQM',
+		    		/* [2026-12-13] client_secret 을 화면에 적어 두던 것을 지웠다 — 브라우저에 그대로 나가는 값이었다.
+		    		   서버(getToken.do)는 화면이 보낸 값을 쓰지 않고 자기 설정(환경변수 ISENS_CLIENT_SECRET)을 쓴다. */
 		    		redirect_uri : 'https://f00c-122-39-139-8.ngrok-free.app',
 		    		code : urlParams.get('code')
 		    	
