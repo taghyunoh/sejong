@@ -18,30 +18,16 @@
     </bean>
     -->  
     
-    <!-- Mysql (POM에서 commons-dbcp, mysql-connector-java 관련 라이브러리 설정 ) -->
-<!-- 
-    <bean id="dataSource" class="org.apache.commons.dbcp2.BasicDataSource" destroy-method="close">
-        <property name="driverClassName" value="com.mysql.cj.jdbc.Driver"/>
-        <property name="url" value="jdbc:mysql://118.67.132.68:13306/DB_DCA" />
-        <property name="username" value="DCA"/>
-        <property name="password" value="Acd431!!"/>
-    </bean>
- -->    
-    <!-- Mysql (POM에서 commons-dbcp, mysql-connector-java 관련 라이브러리 설정 ) -->
-<!--     <bean id="dataSource" class="org.apache.commons.dbcp2.BasicDataSource" destroy-method="close">
-        <property name="driverClassName" value="com.mysql.cj.jdbc.Driver"/>
-        <property name="url" value="jdbc:mysql://211.47.74.49:3306/dbhannetit" />
-        <property name="username" value="hannetit"/>
-        <property name="password" value="hjko884803!"/>
-    </bean>
- -->
  
      <!-- Mysql (POM에서 commons-dbcp, mysql-connector-java 관련 라이브러리 설정 ) -->
+    <!-- [2026-12-13] DB 주소·계정·비밀번호는 이 파일에 적지 않는다 — 서버 환경변수 SEJONG_DB_URL / SEJONG_DB_USERNAME / SEJONG_DB_PASSWORD 에서 읽는다.
+              로컬 PC 는 <내 계정 폴더>/.sejong/secrets.properties (git 밖). 비어 있으면 기동 로그에 "[비밀값 누락] 환경변수 …" 가 찍힌다(SecretsBootstrap).
+              안내: sejong_app/docs/비밀값_환경변수_이관_안내_2026-12-13.md -->
     <bean id="dataSource" class="org.apache.commons.dbcp2.BasicDataSource" destroy-method="close">
         <property name="driverClassName" value="com.mysql.cj.jdbc.Driver"/>
-        <property name="url" value="jdbc:mysql://211.47.75.102:3306/dbhannetit02" />
-        <property name="username" value="hannetit02"/>
-        <property name="password" value="hjko884803!"/>
+        <property name="url" value="${SEJONG_DB_URL:}" />
+        <property name="username" value="${SEJONG_DB_USERNAME:}"/>
+        <property name="password" value="${SEJONG_DB_PASSWORD:}"/>
     </bean>   
     
     <!-- oracle (POM에서 commons-dbcp, ojdbc(라이센스 사항으로 별도로 배포되지 않음) 관련 라이브러리 설정)

@@ -26,6 +26,13 @@
     <param-name>contextConfigLocation</param-name>
     <param-value>classpath*:egovframework/spring/context-*.xml</param-value>
   </context-param>
+  <!-- [2026-12-13] 비밀값(구글·i-SENS·문자·DB)은 설정 파일이 아니라 서버 환경변수에서 읽는다.
+       SecretsBootstrap 이 기동 때 ①로컬 PC 의 값 파일(~/.sejong/secrets.properties)이 있으면 읽어 들이고
+       ②비어 있는 환경변수 이름을 로그에 찍는다. global = 루트·서블릿 컨텍스트 양쪽에 적용. -->
+  <context-param>
+    <param-name>globalInitializerClasses</param-name>
+    <param-value>egovframework.sejong.util.SecretsBootstrap</param-value>
+  </context-param>
   <listener>
     <listener-class>org.springframework.web.context.ContextLoaderListener</listener-class>
   </listener>

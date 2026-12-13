@@ -1,3 +1,24 @@
 # git 워크트리 임시 폴더 — 저장소 안에 만들어지지만 커밋 대상이 아니다.
 # (커밋되면 gitlink(160000)+null SHA 로 기록돼 GitHub 푸시가 index-pack failed 로 거부된다)
 sejong_app/.claude/worktrees/
+
+# [2026-12-13] 비밀값 파일 — 절대 올리지 않는다.
+#   로컬 값 파일의 정위치는 저장소 밖(<내 계정 폴더>/.sejong/secrets.properties)이지만,
+#   누가 저장소 안에 사본을 두더라도 올라가지 않게 이름으로 막아 둔다.
+secrets.properties
+secrets-*.properties
+*.secrets.properties
+.env
+.env.*
+setenv.sh
+setenv.bat
+
+# [2026-12-13] 빌드 산출물 — 컴파일된 사본에도 설정값이 그대로 들어간다(실제로 out/ 의 .class 에 옛 비밀값이 있었다).
+#   ※이미 올라가 있는 파일은 여기 적는 것만으로는 안 빠진다 → `git rm -r --cached sejong_app/out` 이 따로 필요.
+out/
+bin/
+target/
+
+# [2026-12-13] 소스 통째 백업(zip) — 안에 옛 설정 파일(비밀값)과 git 이력이 들어 있다.
+#   ※위와 같다 → `git rm -r --cached backup_20260731` 이 따로 필요. 백업은 저장소 밖에 둘 것.
+backup_*/
