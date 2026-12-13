@@ -25,6 +25,7 @@ public interface FoodMapper {
 	int updateFoodHisData(HashMap<String,Object> map);
 	int updateFoodData(HashMap<String,Object> map);
 
+	
 	List<FoodDTO> getFoodList(Map<String,Object> map);	
 	UserDTO getTodayFood(UserDTO dto);
 	int updateFood(FoodDTO dto);
